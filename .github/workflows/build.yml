@@ -1,0 +1,40 @@
+name: block lists
+on:
+  schedule:
+    - cron: '30 16 * * *'   # about 3:30 am in Sydney
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: block-lists
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Test
+        run: go vet ./... && go test ./...
+      - name: Build and sign the lists
+        env:
+          FEED_SIGNING_KEY: ${{ secrets.FEED_SIGNING_KEY }}
+        run: |
+          if [ -z "$FEED_SIGNING_KEY" ]; then
+            echo "::error::The FEED_SIGNING_KEY secret is missing, so nothing was published."
+            exit 1
+          fi
+          go run . -out out
+      - name: Publish to the lists branch
+        run: |
+          cd out
+          git init -q -b lists
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add -A
+          git commit -q -m "Block lists $(date -u +%Y-%m-%d)"
+          git push -q --force "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" lists
